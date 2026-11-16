@@ -77,6 +77,10 @@ namespace MudBlazor
 
         internal MudSelect<T> MudSelect => (MudSelect<T>)IMudSelect;
 
+        // Fork: re-render after the select's search text changed (the item's own parameters did not change, so
+        // Blazor would not re-render it on the select's StateHasChanged).
+        internal void Redraw() => InvokeAsync(StateHasChanged);
+
         private void OnUpdateSelectionStateFromOutside(IEnumerable<T> selection)
         {
             if (selection == null)

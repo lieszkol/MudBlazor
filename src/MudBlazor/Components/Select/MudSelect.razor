@@ -33,13 +33,29 @@
 				{
 				<MudPopover Open=@(_isOpen) MaxHeight="@MaxHeight" AnchorOrigin="@AnchorOrigin" TransformOrigin="@TransformOrigin" Class="@PopoverClass" RelativeWidth="@RelativeWidth">
 					<CascadingValue Value="@((IMudSelect)this)" IsFixed="true">
+						@* Fork: optional search box (SearchBox). A plain <input> outside the MudList, so the list's click
+						   handling never sees it. No value attribute: the browser owns the typed text (a server-rendered
+						   value would overwrite keystrokes typed during a round trip); a reset re-creates the element
+						   through @key instead. Sticky, so it stays on top while the list scrolls. *@
+						@if (SearchBoxVisible)
+						{
+							<div class="mud-select-search">
+								<input @key="_searchGeneration" @ref="_searchInput" type="text" class="mud-select-search-input"
+									   placeholder="@SearchBoxPlaceholder" aria-label="@SearchBoxPlaceholder" autocomplete="off" spellcheck="false"
+									   @oninput="OnSearchInputAsync" @onkeydown="OnSearchKeyDownAsync" @onfocusout="OnSearchFocusOutAsync" />
+							</div>
+						}
 						<MudList Class="@ListClass" Clickable="true" Dense="@Dense" @bind-SelectedValue="_activeItemId">
                             @if (MultiSelection && SelectAll)
 							{
-								<MudListItem Icon="@SelectAllCheckBoxIcon" Text="@SelectAllText" OnClick="SelectAllClickAsync" OnClickHandlerPreventDefault="true" Dense="@Dense" Class="mb-2" />
+								<MudListItem Icon="@SelectAllCheckBoxIcon" Text="@(SearchActive && !string.IsNullOrEmpty(SearchSelectAllText) ? SearchSelectAllText : SelectAllText)" OnClick="SelectAllClickAsync" OnClickHandlerPreventDefault="true" Dense="@Dense" Class="mb-2" />
                                 <MudDivider />
 							}
 							@ChildContent
+							@if (SearchActive && !_items.Any(x => !IsItemFilteredOut(x)))
+							{
+								<div class="mud-select-search-empty">@SearchNoMatchText</div>
+							}
 						</MudList>
 					</CascadingValue>
 				</MudPopover>

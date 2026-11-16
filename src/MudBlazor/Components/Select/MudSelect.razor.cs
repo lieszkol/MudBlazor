@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Components;
@@ -64,7 +65,7 @@ namespace MudBlazor
                     index = 0;
                 if (index >= _items.Count)
                     index = _items.Count - 1;
-                if (_items[index].Disabled)
+                if (IsSkippedByNavigation(_items[index]))
                     continue;
                 item = _items[index];
                 if (!MultiSelection && CommitOnKeyNavigation)
@@ -92,7 +93,7 @@ namespace MudBlazor
         {
             if (_items == null || _items.Count == 0)
                 return;
-            var items = _items.Where(x => !x.Disabled);
+            var items = _items.Where(x => !IsSkippedByNavigation(x));
             var firstItem = items.FirstOrDefault();
             if (!string.IsNullOrWhiteSpace(startChar))
             {
@@ -128,7 +129,7 @@ namespace MudBlazor
         {
             if (_items == null || _items.Count == 0)
                 return;
-            var item = _items.LastOrDefault(x => !x.Disabled);
+            var item = _items.LastOrDefault(x => !IsSkippedByNavigation(x));
             if (item == null)
                 return;
             if (!MultiSelection && CommitOnKeyNavigation)
@@ -679,7 +680,7 @@ namespace MudBlazor
         {
             await WaitForRender();
             if (MultiSelection)
-                HilightItem(_items.FirstOrDefault(x => !x.Disabled));
+                HilightItem(_items.FirstOrDefault(x => !IsSkippedByNavigation(x)));
             else
                 await HilightItemForValueAsync(Value);
         }
@@ -694,6 +695,16 @@ namespace MudBlazor
                 // the previous value alone until the items register — Add() calls this again as they do.
                 if (_items.Count == 0 && _selectedValues.Count > 0)
                     return;
+
+                // Fork (SearchBox): while a search is active the tri-state describes the MATCHING items only,
+                // because that is what a click on it selects or clears.
+                if (SearchActive)
+                {
+                    var visible = _items.Where(x => !x.Disabled && x.Value != null && !IsItemFilteredOut(x)).ToList();
+                    var selectedVisible = visible.Count(x => _selectedValues.Contains(x.Value));
+                    _selectAllChecked = selectedVisible == 0 ? false : selectedVisible == visible.Count ? true : null;
+                    return;
+                }
 
                 var oldState = _selectAllChecked;
                 if (_selectedValues.Count == 0)
@@ -748,6 +759,186 @@ namespace MudBlazor
         [Category(CategoryTypes.FormComponent.Behavior)]
         public bool CommitOnKeyNavigation { get; set; } = true;
 
+        #region Fork: search box in the dropdown
+
+        /// <summary>
+        /// Fork: shows a search box at the top of the open dropdown; typing hides the items whose text does not
+        /// contain it (case- and accent-insensitive). The box takes the focus when the dropdown opens. While a
+        /// search is active, Select all (multi-select) selects / clears only the matching items. Default false.
+        /// </summary>
+        [Parameter]
+        [Category(CategoryTypes.FormComponent.ListBehavior)]
+        public bool SearchBox { get; set; }
+
+        /// <summary>
+        /// Fork: the search box is shown only when the select has at least this many items (a three-item list
+        /// needs no search). Counted from the always-registered shadow items, so it is known before the first open.
+        /// </summary>
+        [Parameter]
+        [Category(CategoryTypes.FormComponent.ListBehavior)]
+        public int SearchBoxMinItems { get; set; }
+
+        /// <summary>Fork: placeholder (and aria-label) of the search box.</summary>
+        [Parameter]
+        [Category(CategoryTypes.FormComponent.ListAppearance)]
+        public string SearchBoxPlaceholder { get; set; } = "Search";
+
+        /// <summary>Fork: text shown in the list when no item matches the search.</summary>
+        [Parameter]
+        [Category(CategoryTypes.FormComponent.ListAppearance)]
+        public string SearchNoMatchText { get; set; } = "No match";
+
+        /// <summary>Fork: the Select all caption while a search is active (null = SelectAllText).</summary>
+        [Parameter]
+        [Category(CategoryTypes.FormComponent.ListAppearance)]
+        public string SearchSelectAllText { get; set; }
+
+        private string _searchText = string.Empty;
+        // Bumped to re-create the <input> (via @key) when the text is reset: the input has no server-rendered value.
+        private int _searchGeneration;
+        private ElementReference _searchInput;
+
+        protected bool SearchBoxVisible => SearchBox && _shadowLookup.Count >= SearchBoxMinItems;
+
+        protected bool SearchActive => SearchBoxVisible && !string.IsNullOrWhiteSpace(_searchText);
+
+        /// <summary>
+        /// Fork: true when the item is hidden by the current search text. Matches the item's display text
+        /// (the Converter / ToStringFunc text) as a substring, ignoring case and accents ("hatarido" finds "Határidő").
+        /// </summary>
+        internal bool IsItemFilteredOut(MudSelectItem<T> item)
+        {
+            if (!SearchActive || item == null)
+                return false;
+            var text = Converter.Set(item.Value) ?? string.Empty;
+            return CultureInfo.InvariantCulture.CompareInfo.IndexOf(text, _searchText.Trim(),
+                CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) < 0;
+        }
+
+        // Keyboard navigation jumps over disabled AND filtered-out items.
+        private bool IsSkippedByNavigation(MudSelectItem<T> item) => item.Disabled || IsItemFilteredOut(item);
+
+        private async Task OnSearchInputAsync(ChangeEventArgs e)
+        {
+            await ApplySearchTextAsync(e.Value?.ToString() ?? string.Empty);
+        }
+
+        private async Task ApplySearchTextAsync(string text)
+        {
+            if (_searchText == text)
+                return;
+            _searchText = text;
+            foreach (var item in _items.ToList())
+                item.Redraw();
+            UpdateSelectAllChecked();
+            // Keep the highlight on a visible item, so Enter / the arrows start from the first match.
+            var active = _items.FirstOrDefault(x => x.ItemId == (string)_activeItemId);
+            if (active == null || IsSkippedByNavigation(active))
+            {
+                var first = _items.FirstOrDefault(x => !IsSkippedByNavigation(x));
+                HilightItem(first);
+                await ScrollToItemAsync(first);
+            }
+            StateHasChanged();
+        }
+
+        // Called before the dropdown renders on open: every opening starts with an empty search.
+        private void ResetSearch()
+        {
+            if (string.IsNullOrEmpty(_searchText))
+                return;
+            _searchText = string.Empty;
+            // The old <input> is about to be removed; FocusSearchAsync must wait for the new one.
+            _staleSearchInputId = _searchInput.Id;
+            _searchGeneration++;
+            foreach (var item in _items.ToList())
+                item.Redraw();
+            UpdateSelectAllChecked();
+        }
+
+        private string _staleSearchInputId;
+        private bool _searchFocusedOnce;
+
+        // The dropdown content is rendered by the MudPopoverProvider, not in this component's render, so right after
+        // an open the box may not exist yet (first open of a lazy popover: the reference is unset; after a reset: it
+        // still points at the old, removed element). Retry briefly until the current box takes the focus.
+        private async Task FocusSearchAsync()
+        {
+            for (var attempt = 0; attempt < 20; attempt++)
+            {
+                if (!SearchBoxVisible || !_isOpen)
+                    return;
+                if (_searchInput.Context != null && _searchInput.Id != _staleSearchInputId)
+                {
+                    try
+                    {
+                        await _searchInput.FocusAsync();
+                        // A popover created already open (the first open of a lazy one) is visibility:hidden
+                        // until it has been placed (mud-popover-pending-placement), and the browser ignores
+                        // focus() on a hidden element without an error. Focus once more after the placement.
+                        if (!_searchFocusedOnce)
+                        {
+                            _searchFocusedOnce = true;
+                            foreach (var delay in new[] { 80, 200 })
+                            {
+                                await Task.Delay(delay);
+                                if (!SearchBoxVisible || !_isOpen)
+                                    return;
+                                await _searchInput.FocusAsync();
+                            }
+                        }
+                        return;
+                    }
+                    catch (Exception)
+                    {
+                        // Not in the DOM yet, or the circuit is going away: try again shortly / give up below.
+                    }
+                }
+                await Task.Delay(30);
+            }
+        }
+
+        private async Task OnSearchKeyDownAsync(KeyboardEventArgs e)
+        {
+            switch (e.Key)
+            {
+                case "ArrowDown":
+                    await SelectNextItem();
+                    break;
+                case "ArrowUp":
+                    await SelectPreviousItem();
+                    break;
+                case "Enter":
+                case "NumpadEnter":
+                    var index = _items.FindIndex(x => x.ItemId == (string)_activeItemId);
+                    if (index >= 0 && !IsSkippedByNavigation(_items[index]))
+                    {
+                        await SelectOption(index);
+                        if (MultiSelection)
+                        {
+                            // SelectOption does not tell the items (only a mouse click flips the item's own
+                            // checkbox), so the ticked state of the toggled item would stay stale.
+                            SelectionChangedFromOutside?.Invoke(_selectedValues);
+                            await _elementReference.SetText(Text);
+                        }
+                    }
+                    break;
+                case "Escape":
+                    await CloseMenu(true);
+                    break;
+                case "Tab":
+                    await CloseMenu(false);
+                    break;
+            }
+        }
+
+        // A click on an item (a non-focusable element) takes the focus away from the box; give it back while the
+        // dropdown is open, so typing keeps filtering. A click outside closes the menu first (overlay mousedown),
+        // so this does not trap the focus.
+        private Task OnSearchFocusOutAsync(FocusEventArgs e) => FocusSearchAsync();
+
+        #endregion
+
         // Lazy dropdown popover: gates the <MudPopover> in the markup so a CLOSED select doesn't connect its
         // ResizeObservers + MutationObserver (mudPopover.js). The shadow items (the hidden ChildContent copy)
         // still resolve the selected-value display when closed, so nothing visible changes. On a data-dense
@@ -761,9 +952,13 @@ namespace MudBlazor
                 return;
             _isOpen = true;
             _hasEverOpened = true;
+            ResetSearch();
             UpdateIcon();
             StateHasChanged();
             await HilightSelectedValue();
+            // Fork (SearchBox): move the focus into the search box once the popover provider has rendered it
+            // (not awaited: it may retry for a moment, and the rest of the opening must not wait for it).
+            FocusSearchAsync().AndForget();
             //Scroll the active item on each opening
             if (_activeItemId != null)
             {
@@ -1100,14 +1295,59 @@ namespace MudBlazor
             // Define the items selection
             if (_selectAllChecked.Value == true)
                 await SelectAllItems();
+            else if (SearchActive)
+                await ClearMatchingItemsAsync();
             else
                 await Clear();
+        }
+
+        // Fork (SearchBox): replace the multi-selection with the given set and publish it like SelectAllItems does.
+        // The items' checkboxes are told explicitly (SelectionChangedFromOutside): the parent's echo of the same set
+        // returns early in the SelectedValues setter and would not update them.
+        private async Task ApplyMultiSelectionAsync(HashSet<T> selectedValues)
+        {
+            _selectedValues = new HashSet<T>(selectedValues, _comparer);
+            if (MultiSelectionTextFunc != null)
+            {
+                await SetCustomizedTextAsync(string.Join(Delimiter, SelectedValues.Select(x => Converter.Set(x))),
+                    selectedConvertedValues: SelectedValues.Select(x => Converter.Set(x)).ToList(),
+                    multiSelectionTextFunc: MultiSelectionTextFunc);
+            }
+            else
+            {
+                await SetTextAsync(string.Join(Delimiter, SelectedValues.Select(x => Converter.Set(x))), updateValue: false);
+            }
+            _selectedValues = new HashSet<T>(selectedValues, _comparer);
+            SelectionChangedFromOutside?.Invoke(_selectedValues);
+            UpdateSelectAllChecked();
+            await BeginValidateAsync();
+            await SelectedValuesChanged.InvokeAsync(new HashSet<T>(_selectedValues, _comparer));
+            if (typeof(T) == typeof(string))
+                SetValueAsync((T)(object)Text, updateText: false).AndForget();
+            StateHasChanged();
+        }
+
+        // Fork (SearchBox): unticking Select all during a search clears the matching items only and keeps the rest.
+        private async Task ClearMatchingItemsAsync()
+        {
+            var matching = _items.Where(x => !x.Disabled && x.Value != null && !IsItemFilteredOut(x)).Select(x => x.Value).ToList();
+            var selectedValues = new HashSet<T>(_selectedValues.Where(v => !matching.Contains(v)), _comparer);
+            await ApplyMultiSelectionAsync(selectedValues);
         }
 
         private async Task SelectAllItems()
         {
             if (!MultiSelection)
                 return;
+            // Fork (SearchBox): during a search, Select all ADDS the matching items to the current selection.
+            if (SearchActive)
+            {
+                var union = new HashSet<T>(_selectedValues, _comparer);
+                foreach (var item in _items.Where(x => !x.Disabled && x.Value != null && !IsItemFilteredOut(x)))
+                    union.Add(item.Value);
+                await ApplyMultiSelectionAsync(union);
+                return;
+            }
             var selectedValues = new HashSet<T>(_items.Where(x => !x.Disabled && x.Value != null).Select(x => x.Value), _comparer);
             _selectedValues = new HashSet<T>(selectedValues, _comparer);
             if (MultiSelectionTextFunc != null)
@@ -1146,6 +1386,13 @@ namespace MudBlazor
         {
             if (_isOpen)
             {
+                // Fork (SearchBox): the search box owns the focus while the dropdown is open (it handles the
+                // arrows, Enter and Escape itself); pulling it back to the select would steal it from the box.
+                if (SearchBoxVisible)
+                {
+                    await FocusSearchAsync();
+                    return;
+                }
                 // when the menu is open we immediately get back the focus if we lose it (i.e. because of checkboxes in multi-select)
                 // otherwise we can't receive key strokes any longer
                 await FocusAsync();

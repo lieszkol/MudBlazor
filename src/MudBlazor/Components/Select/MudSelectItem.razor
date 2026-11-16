@@ -2,7 +2,9 @@
 @typeparam T
 @inherits MudBaseSelectItem
 
-@if (HideContent == false)
+@* Fork: an item that does not match the select's search text (MudSelect.SearchBox) renders nothing but stays
+   registered, so its selection state, the shadow lookup and Select all keep working. *@
+@if (HideContent == false && MudSelect?.IsItemFilteredOut(this) != true)
 {
 	<MudListItem @attributes="UserAttributes" Value="@ItemId" id="@ItemId" OnClick="@OnClicked" OnClickHandlerPreventDefault="true" Icon="@CheckBoxIcon" Disabled="@Disabled" Class="@GetCssClasses()" Style="@Style">
 		@if (ChildContent != null)
