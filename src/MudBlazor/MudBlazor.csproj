@@ -1,7 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <PropertyGroup>
-    <TargetFrameworks>net6.0;net7.0;net8.0</TargetFrameworks>
+    <!-- net8.0 only (upstream: net6.0;net7.0;net8.0). Nothing in KarbApp consumes the other two, and with three target
+         frameworks Visual Studio builds them in parallel: each inner build runs the Sass compiler into the SAME
+         wwwroot\MudBlazor.min.css, and every other publish failed with "Error reading wwwroot\MudBlazor.min.css:
+         Cannot open file." (2026-11-22). -->
+    <TargetFramework>net8.0</TargetFramework>
     <!-- The library's own markup still uses members it marks [Obsolete] for its consumers (Checked, OnSwipe, OnKeyPress...) -->
     <NoWarn>$(NoWarn);CS0618</NoWarn>
   </PropertyGroup>
