@@ -128,6 +128,12 @@
         />
 	}
 
+	@* Fork addition: extra content after the end adornment (MudBaseInput.AdornmentExtraContent). *@
+	@if (AdornmentExtraContent != null)
+	{
+	    @AdornmentExtraContent
+	}
+
 	@if (Variant == Variant.Outlined)
 	{
 	    <div class="mud-input-outlined-border"></div>

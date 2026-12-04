@@ -192,6 +192,14 @@ namespace MudBlazor
         public IFieldModification FieldModification { get; set; }
 
         /// <summary>
+        /// Fork addition: extra content rendered inside the input row AFTER the end adornment (and the clear button), e.g.
+        /// a second icon button. ZenUI's time picker uses it for the wheel-picker button. Null renders nothing.
+        /// </summary>
+        [Parameter]
+        [Category(CategoryTypes.FormComponent.Appearance)]
+        public RenderFragment AdornmentExtraContent { get; set; }
+
+        /// <summary>
         /// If true the input will focus automatically.
         /// </summary>
         [Parameter]

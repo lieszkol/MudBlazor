@@ -170,6 +170,14 @@ namespace MudBlazor
         public IFieldModification FieldModification { get; set; }
 
         /// <summary>
+        /// Fork addition: extra content rendered in the picker's input row after the picker's own adornment icon
+        /// (see <see cref="MudBaseInput{T}.AdornmentExtraContent"/>). Null renders nothing.
+        /// </summary>
+        [Parameter]
+        [Category(CategoryTypes.FormComponent.Appearance)]
+        public RenderFragment AdornmentExtraContent { get; set; }
+
+        /// <summary>
         /// Show clear button.
         /// </summary>
         [Parameter]
