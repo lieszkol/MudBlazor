@@ -29,7 +29,7 @@ namespace MudBlazor.Resources {
         private static global::System.Globalization.CultureInfo resourceCulture;
         
         [global::System.Diagnostics.CodeAnalysis.SuppressMessageAttribute("Microsoft.Performance", "CA1811:AvoidUncalledPrivateCode")]
-        internal LanguageResource() {
+        public LanguageResource() {
         }
         
         /// <summary>
@@ -57,6 +57,33 @@ namespace MudBlazor.Resources {
             }
             set {
                 resourceCulture = value;
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to !=.
+        /// </summary>
+        public static string MudDataGrid__= {
+            get {
+                return ResourceManager.GetString("MudDataGrid.!=", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to &lt;.
+        /// </summary>
+        public static string MudDataGrid__ {
+            get {
+                return ResourceManager.GetString("MudDataGrid.<", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to =.
+        /// </summary>
+        public static string MudDataGrid_= {
+            get {
+                return ResourceManager.GetString("MudDataGrid.=", resourceCulture);
             }
         }
         
